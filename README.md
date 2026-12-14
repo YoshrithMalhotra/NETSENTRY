@@ -8,7 +8,7 @@ NETSENTRY is a production-oriented network security platform designed to collect
 It aims to help security teams identify suspicious network activity, detect potential threats, correlate related alerts, and investigate security incidents through a centralized interface.
 
 **Project Status:** Early Development  
-**Current Milestone:** Network Sensor — Flow Aggregation  
+**Current Milestone:** Telemetry Ingestion API  
 **Primary Language:** Python  
 **Engineering Focus:** Backend Engineering, Network Security, Distributed Systems, and Machine Learning
 
@@ -187,10 +187,62 @@ Or from the command line (prints one JSON event per line):
 PYTHONPATH=src python -m netsentry.sensor.pcap_reader data/capture.pcap
 ```
 
+**Completed: Flow Aggregator**
+
+File:
+
+```text
+src/netsentry/sensor/flow_aggregator.py
+```
+
+The flow aggregator:
+
+- Groups packet events into **bidirectional** flows keyed by the 5-tuple (IPs, ports, protocol); A→B and B→A packets belong to the same flow.
+- Treats the first packet's sender as the flow's source ("forward" direction) and counts packets and bytes separately for each direction.
+- Ends a flow after an idle timeout (default 60 seconds); a later packet with the same 5-tuple starts a new flow.
+- Expires idle flows incrementally (flows are kept ordered by last activity), so it can process a stream without rescanning every active flow.
+
+Example flow record:
+
+```json
+{
+  "src_ip": "192.168.1.10",
+  "dst_ip": "93.184.216.34",
+  "src_port": 5000,
+  "dst_port": 443,
+  "protocol": "TCP",
+  "start_time": 1700000000.0,
+  "end_time": 1700000001.0,
+  "duration": 1.0,
+  "fwd_packets": 2,
+  "bwd_packets": 1,
+  "fwd_bytes": 100,
+  "bwd_bytes": 1500,
+  "total_packets": 3,
+  "total_bytes": 1600
+}
+```
+
+Usage from Python:
+
+```python
+from netsentry.sensor.flow_aggregator import aggregate_flows
+from netsentry.sensor.pcap_reader import read_pcap
+
+for flow in aggregate_flows(read_pcap("data/capture.pcap"), idle_timeout=60):
+    print(flow.to_dict())
+```
+
+Or from the command line (prints one JSON flow per line):
+
+```bash
+PYTHONPATH=src python -m netsentry.sensor.flow_aggregator data/capture.pcap --idle-timeout 30
+```
+
 **Not implemented yet:**
 
 - Live packet capture.
-- Network flow aggregation.
+- TCP-aware flow termination (FIN/RST) and an active timeout for long-lived flows.
 - Telemetry transmission.
 
 ---
@@ -210,10 +262,12 @@ NETSENTRY/
 │       │
 │       └── sensor/
 │           ├── __init__.py
+│           ├── flow_aggregator.py
 │           ├── packet_parser.py
 │           └── pcap_reader.py
 │
 ├── tests/
+│   ├── test_flow_aggregator.py
 │   ├── test_packet_parser.py
 │   └── test_pcap_reader.py
 │
@@ -268,8 +322,8 @@ PYTHONPATH=src pytest -v
 | 1 | Python environment and project setup | Complete |
 | 2 | Basic packet parser | Complete |
 | 3 | PCAP file reader | Complete |
-| 4 | Network flow aggregation | Next |
-| 5 | Telemetry ingestion API | Planned |
+| 4 | Network flow aggregation | Complete |
+| 5 | Telemetry ingestion API | Next |
 | 6 | Kafka event pipeline | Planned |
 | 7 | Rule-based detection engine | Planned |
 | 8 | ML-based anomaly detection | Planned |
