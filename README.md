@@ -8,7 +8,7 @@ NETSENTRY is a production-oriented network security platform designed to collect
 It aims to help security teams identify suspicious network activity, detect potential threats, correlate related alerts, and investigate security incidents through a centralized interface.
 
 **Project Status:** Early Development  
-**Current Milestone:** Network Sensor — Packet Parser  
+**Current Milestone:** Network Sensor — Flow Aggregation  
 **Primary Language:** Python  
 **Engineering Focus:** Backend Engineering, Network Security, Distributed Systems, and Machine Learning
 
@@ -157,9 +157,38 @@ Example structured event:
 
 All three initial unit tests pass.
 
+**Completed: PCAP Reader**
+
+File:
+
+```text
+src/netsentry/sensor/pcap_reader.py
+```
+
+The PCAP reader:
+
+- Streams packets from `.pcap` and `.pcapng` files one at a time (large captures are never loaded fully into memory).
+- Converts each IPv4 packet into an event using the packet parser.
+- Adds the packet's capture time as a Unix `timestamp`.
+- Skips non-IP packets and raises `FileNotFoundError` for missing files.
+
+Usage from Python:
+
+```python
+from netsentry.sensor.pcap_reader import read_pcap
+
+for event in read_pcap("data/capture.pcap"):
+    print(event)
+```
+
+Or from the command line (prints one JSON event per line):
+
+```bash
+PYTHONPATH=src python -m netsentry.sensor.pcap_reader data/capture.pcap
+```
+
 **Not implemented yet:**
 
-- PCAP file ingestion.
 - Live packet capture.
 - Network flow aggregation.
 - Telemetry transmission.
@@ -181,10 +210,12 @@ NETSENTRY/
 │       │
 │       └── sensor/
 │           ├── __init__.py
-│           └── packet_parser.py
+│           ├── packet_parser.py
+│           └── pcap_reader.py
 │
 ├── tests/
-│   └── test_packet_parser.py
+│   ├── test_packet_parser.py
+│   └── test_pcap_reader.py
 │
 └── README.md
 ```
@@ -236,8 +267,8 @@ PYTHONPATH=src pytest -v
 |---|---|---|
 | 1 | Python environment and project setup | Complete |
 | 2 | Basic packet parser | Complete |
-| 3 | PCAP file reader | Next |
-| 4 | Network flow aggregation | Planned |
+| 3 | PCAP file reader | Complete |
+| 4 | Network flow aggregation | Next |
 | 5 | Telemetry ingestion API | Planned |
 | 6 | Kafka event pipeline | Planned |
 | 7 | Rule-based detection engine | Planned |
