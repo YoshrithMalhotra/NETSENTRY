@@ -133,6 +133,7 @@ The packet parser currently:
 - Extracts source and destination IP addresses.
 - Identifies TCP and UDP protocols.
 - Extracts source and destination ports.
+- Extracts TCP flags (e.g. `S`, `SA`, `PA`, `FA`, `R`).
 - Calculates packet size.
 - Ignores packets without an IPv4 layer.
 
@@ -145,6 +146,7 @@ Example structured event:
   "protocol": "TCP",
   "src_port": 5000,
   "dst_port": 443,
+  "tcp_flags": "S",
   "packet_size": 60
 }
 ```
@@ -199,7 +201,12 @@ The flow aggregator:
 
 - Groups packet events into **bidirectional** flows keyed by the 5-tuple (IPs, ports, protocol); A→B and B→A packets belong to the same flow.
 - Treats the first packet's sender as the flow's source ("forward" direction) and counts packets and bytes separately for each direction.
-- Ends a flow after an idle timeout (default 60 seconds); a later packet with the same 5-tuple starts a new flow.
+- Ends flows and records why in `end_reason`:
+  - `rst`: a TCP RST is seen (the RST packet is included in the flow).
+  - `fin`: both sides sent a FIN and the closing ACK arrived, or a new SYN reuses the 5-tuple after both FINs.
+  - `idle`: no packets for longer than the idle timeout (default 60 seconds).
+  - `active_timeout`: the flow lasted longer than the active timeout (default 30 minutes). The next packet starts a continuation flow that keeps the original source/destination orientation.
+  - `flush`: the input ended while the flow was still open.
 - Expires idle flows incrementally (flows are kept ordered by last activity), so it can process a stream without rescanning every active flow.
 
 Example flow record:
@@ -219,7 +226,8 @@ Example flow record:
   "fwd_bytes": 100,
   "bwd_bytes": 1500,
   "total_packets": 3,
-  "total_bytes": 1600
+  "total_bytes": 1600,
+  "end_reason": "fin"
 }
 ```
 
@@ -236,13 +244,14 @@ for flow in aggregate_flows(read_pcap("data/capture.pcap"), idle_timeout=60):
 Or from the command line (prints one JSON flow per line):
 
 ```bash
-PYTHONPATH=src python -m netsentry.sensor.flow_aggregator data/capture.pcap --idle-timeout 30
+PYTHONPATH=src python -m netsentry.sensor.flow_aggregator data/capture.pcap --idle-timeout 30 --active-timeout 600
 ```
+
+Pass `--active-timeout 0` (or `active_timeout=None` in Python) to disable the active timeout.
 
 **Not implemented yet:**
 
 - Live packet capture.
-- TCP-aware flow termination (FIN/RST) and an active timeout for long-lived flows.
 - Telemetry transmission.
 
 ---

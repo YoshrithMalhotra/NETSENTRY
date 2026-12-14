@@ -18,6 +18,7 @@ def parse_packet(packet):
         "protocol": "OTHER",
         "src_port": None,
         "dst_port": None,
+        "tcp_flags": None,
         "packet_size": len(packet),
     }
 
@@ -25,6 +26,8 @@ def parse_packet(packet):
         event["protocol"] = "TCP"
         event["src_port"] = packet[TCP].sport
         event["dst_port"] = packet[TCP].dport
+        # Flag letters as Scapy renders them, e.g. "S", "SA", "PA", "FA", "R"
+        event["tcp_flags"] = str(packet[TCP].flags)
 
     elif UDP in packet:
         event["protocol"] = "UDP"

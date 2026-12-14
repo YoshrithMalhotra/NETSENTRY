@@ -16,6 +16,13 @@ def test_tcp_packet():
     assert event["protocol"] == "TCP"
     assert event["src_port"] == 5000
     assert event["dst_port"] == 443
+    assert event["tcp_flags"] == "S"
+
+
+def test_tcp_flags_extracted():
+    packet = IP(src="10.0.0.1", dst="10.0.0.2") / TCP(flags="FA")
+
+    assert parse_packet(packet)["tcp_flags"] == "FA"
 
 
 def test_udp_packet():
@@ -28,6 +35,7 @@ def test_udp_packet():
     assert event["protocol"] == "UDP"
     assert event["src_port"] == 1234
     assert event["dst_port"] == 53
+    assert event["tcp_flags"] is None
 
 
 def test_non_ip_packet():

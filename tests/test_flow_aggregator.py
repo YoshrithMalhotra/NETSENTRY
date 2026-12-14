@@ -11,13 +11,14 @@ from netsentry.sensor.flow_aggregator import (
 )
 
 
-def event(src, dst, sport, dport, ts, size=100, protocol="TCP"):
+def event(src, dst, sport, dport, ts, size=100, protocol="TCP", flags=None):
     return {
         "src_ip": src,
         "dst_ip": dst,
         "protocol": protocol,
         "src_port": sport,
         "dst_port": dport,
+        "tcp_flags": flags,
         "packet_size": size,
         "timestamp": ts,
     }
@@ -73,6 +74,7 @@ def test_idle_timeout_splits_flow():
     flows = list(aggregate_flows(events, idle_timeout=30))
 
     assert [f.total_packets for f in flows] == [2, 1]
+    assert [f.end_reason for f in flows] == ["idle", "flush"]
     assert flows[1].start_time == 100.0
 
 
@@ -142,3 +144,111 @@ def test_cli_prints_flows_from_pcap(tmp_path, capsys):
     assert len(flows) == 2
     tcp = next(f for f in flows if f["protocol"] == "TCP")
     assert (tcp["fwd_packets"], tcp["bwd_packets"]) == (1, 1)
+
+
+def out(ts, flags, size=60):
+    return event(CLIENT, SERVER, 5000, 443, ts, size=size, flags=flags)
+
+
+def back(ts, flags, size=60):
+    return event(SERVER, CLIENT, 443, 5000, ts, size=size, flags=flags)
+
+
+def test_rst_closes_flow_immediately():
+    agg = FlowAggregator()
+    agg.add(out(0.0, "S"))
+
+    closed = agg.add(back(0.1, "RA"))
+
+    assert len(closed) == 1
+    assert closed[0].end_reason == "rst"
+    assert (closed[0].fwd_packets, closed[0].bwd_packets) == (1, 1)
+    assert agg.active_flow_count == 0
+
+
+def test_packet_after_rst_starts_new_flow():
+    flows = list(aggregate_flows([out(0.0, "S"), back(0.1, "R"), out(0.2, "PA")]))
+
+    assert [f.end_reason for f in flows] == ["rst", "flush"]
+    assert flows[1].total_packets == 1
+
+
+def test_fin_handshake_closes_flow_with_final_ack():
+    agg = FlowAggregator()
+    packets = [
+        out(0.0, "S"), back(0.1, "SA"), out(0.2, "A"),   # handshake
+        out(0.3, "PA"), back(0.4, "PA"),                 # data
+        out(0.5, "FA"), back(0.6, "A"), back(0.7, "FA"), # close
+    ]
+    for packet in packets:
+        assert agg.add(packet) == []
+
+    closed = agg.add(out(0.8, "A"))  # final ACK
+
+    assert len(closed) == 1
+    assert closed[0].end_reason == "fin"
+    assert closed[0].total_packets == 9
+    assert agg.active_flow_count == 0
+
+
+def test_half_closed_flow_stays_open():
+    agg = FlowAggregator()
+    for packet in [out(0.0, "S"), back(0.1, "SA"), out(0.2, "FA"), back(0.3, "A")]:
+        agg.add(packet)
+
+    assert agg.active_flow_count == 1
+
+
+def test_syn_after_fin_close_starts_new_flow():
+    # Final ACK lost; the client reuses the same port for a new connection.
+    packets = [out(0.0, "S"), out(0.1, "FA"), back(0.2, "FA"), out(5.0, "S")]
+
+    flows = list(aggregate_flows(packets))
+
+    assert [f.end_reason for f in flows] == ["fin", "flush"]
+    assert [f.total_packets for f in flows] == [3, 1]
+    assert flows[1].start_time == 5.0
+
+
+def test_active_timeout_splits_long_flow():
+    packets = [out(0.0, "PA"), back(10.0, "PA"), back(20.0, "PA"), out(25.0, "PA")]
+
+    flows = list(aggregate_flows(packets, idle_timeout=60, active_timeout=15))
+
+    assert [f.end_reason for f in flows] == ["active_timeout", "flush"]
+    assert [f.total_packets for f in flows] == [2, 2]
+    # The continuation keeps the client as source even though a server packet
+    # triggered the split.
+    second = flows[1]
+    assert (second.src_ip, second.src_port) == (CLIENT, 5000)
+    assert (second.fwd_packets, second.bwd_packets) == (1, 1)
+    assert second.start_time == 20.0
+
+
+def test_active_timeout_can_be_disabled():
+    packets = [out(0.0, "PA"), out(5000.0, "PA")]
+
+    flows = list(aggregate_flows(packets, idle_timeout=10000, active_timeout=None))
+
+    assert len(flows) == 1
+
+
+def test_invalid_active_timeout_rejected():
+    with pytest.raises(ValueError):
+        FlowAggregator(active_timeout=0)
+
+
+def test_cli_records_end_reason(tmp_path, capsys):
+    packets = [
+        Ether() / IP(src=CLIENT, dst=SERVER) / TCP(sport=5000, dport=443, flags="S"),
+        Ether() / IP(src=SERVER, dst=CLIENT) / TCP(sport=443, dport=5000, flags="RA"),
+    ]
+    for i, packet in enumerate(packets):
+        packet.time = 1700000000 + i
+    path = tmp_path / "rst.pcap"
+    wrpcap(str(path), packets)
+
+    assert main([str(path), "--active-timeout", "0"]) == 0
+
+    flows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [f["end_reason"] for f in flows] == ["rst"]
