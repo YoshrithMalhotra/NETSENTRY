@@ -35,8 +35,9 @@ def read_pcap(path) -> Iterator[dict]:
             yield event
 
 
-def main(argv=None) -> int:
+def main(argv=None, prog=None) -> int:
     parser = argparse.ArgumentParser(
+        prog=prog,
         description="Print the IPv4 events in a PCAP file as JSON lines."
     )
     parser.add_argument("pcap", help="path to a .pcap or .pcapng file")

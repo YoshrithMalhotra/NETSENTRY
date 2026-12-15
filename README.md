@@ -186,7 +186,7 @@ for event in read_pcap("data/capture.pcap"):
 Or from the command line (prints one JSON event per line):
 
 ```bash
-PYTHONPATH=src python -m netsentry.sensor.pcap_reader data/capture.pcap
+netsentry packets data/capture.pcap
 ```
 
 **Completed: Flow Aggregator**
@@ -244,7 +244,7 @@ for flow in aggregate_flows(read_pcap("data/capture.pcap"), idle_timeout=60):
 Or from the command line (prints one JSON flow per line):
 
 ```bash
-PYTHONPATH=src python -m netsentry.sensor.flow_aggregator data/capture.pcap --idle-timeout 30 --active-timeout 600
+netsentry flows data/capture.pcap --idle-timeout 30 --active-timeout 600
 ```
 
 Pass `--active-timeout 0` (or `active_timeout=None` in Python) to disable the active timeout.
@@ -268,6 +268,7 @@ NETSENTRY/
 ├── src/
 │   └── netsentry/
 │       ├── __init__.py
+│       ├── cli.py
 │       │
 │       └── sensor/
 │           ├── __init__.py
@@ -276,10 +277,12 @@ NETSENTRY/
 │           └── pcap_reader.py
 │
 ├── tests/
+│   ├── test_cli.py
 │   ├── test_flow_aggregator.py
 │   ├── test_packet_parser.py
 │   └── test_pcap_reader.py
 │
+├── pyproject.toml
 └── README.md
 ```
 
@@ -309,17 +312,33 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### Install dependencies
+### Install NETSENTRY
+
+Installs the package in editable mode (code changes apply immediately) along with its dependencies and the test tools:
 
 ```bash
 python -m pip install --upgrade pip
-pip install scapy pytest
+pip install -e ".[dev]"
 ```
 
 ### Run tests
 
 ```bash
-PYTHONPATH=src pytest -v
+pytest -v
+```
+
+### Use the command-line tool
+
+```bash
+netsentry packets data/capture.pcap    # one JSON event per IPv4 packet
+netsentry flows data/capture.pcap      # one JSON record per network flow
+netsentry flows -h                     # flow options (timeouts)
+```
+
+To record a capture of your own traffic (only on networks you are authorized to monitor):
+
+```bash
+sudo tcpdump -i en0 -w data/capture.pcap -G 30 -W 1
 ```
 
 ---

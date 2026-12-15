@@ -246,10 +246,11 @@ def aggregate_flows(
     yield from aggregator.flush()
 
 
-def main(argv=None) -> int:
+def main(argv=None, prog=None) -> int:
     from netsentry.sensor.pcap_reader import read_pcap
 
     parser = argparse.ArgumentParser(
+        prog=prog,
         description="Print the network flows in a PCAP file as JSON lines."
     )
     parser.add_argument("pcap", help="path to a .pcap or .pcapng file")
