@@ -13,8 +13,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+api = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
 dev = [
+    "netsentry[api]",
     "pytest>=7",
+    "httpx2",
 ]
 
 [project.scripts]

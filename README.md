@@ -252,7 +252,52 @@ Pass `--active-timeout 0` (or `active_timeout=None` in Python) to disable the ac
 **Not implemented yet:**
 
 - Live packet capture.
-- Telemetry transmission.
+- Telemetry transmission (sensor → ingestion API client).
+
+### Milestone 2 — Telemetry Ingestion API (in progress)
+
+**Completed: Flow ingestion endpoint**
+
+Files:
+
+```text
+src/netsentry/ingestion/app.py       # FastAPI application
+src/netsentry/ingestion/schemas.py   # request/response validation
+src/netsentry/ingestion/sink.py      # where accepted flows go
+```
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | none | Liveness check |
+| `POST` | `/v1/flows` | `X-API-Key` header | Submit a batch of flow records |
+
+The ingestion API:
+
+- Accepts batches of 1–1000 flow records, tagged with a `sensor_id`, and responds `202 Accepted` with a `batch_id`.
+- Validates every flow strictly: valid IPv4/IPv6 addresses, ports in range, known protocol and `end_reason`, `end_time ≥ start_time`, totals that match the per-direction counters, ports present only for TCP/UDP, and no unknown fields. One invalid flow rejects the whole batch with `422`.
+- Requires an API key (`NETSENTRY_API_KEY`, at least 16 characters). The server refuses to start without one, compares keys in constant time, and checks authentication before validation, so unauthenticated callers learn nothing about the schema.
+- Binds to `127.0.0.1` by default.
+- Hands accepted flows to a `FlowSink`. The current sink keeps a bounded number of flows in memory; the Kafka producer (phase 6) will implement the same interface.
+
+Example request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/flows \
+  -H "X-API-Key: $NETSENTRY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"sensor_id": "laptop-01", "flows": [ ...flow records... ]}'
+```
+
+```json
+{"batch_id": "90d0784a-93aa-4331-b05a-ed04e7ecbf1d", "accepted": 3}
+```
+
+Interactive API docs are served at `http://127.0.0.1:8000/docs` while the server runs.
+
+**Not implemented yet:**
+
+- Persistent storage / Kafka publishing (accepted flows currently live in memory only).
+- Per-sensor API keys and rate limiting.
 
 ---
 
@@ -270,6 +315,12 @@ NETSENTRY/
 │       ├── __init__.py
 │       ├── cli.py
 │       │
+│       ├── ingestion/
+│       │   ├── __init__.py
+│       │   ├── app.py
+│       │   ├── schemas.py
+│       │   └── sink.py
+│       │
 │       └── sensor/
 │           ├── __init__.py
 │           ├── flow_aggregator.py
@@ -279,6 +330,7 @@ NETSENTRY/
 ├── tests/
 │   ├── test_cli.py
 │   ├── test_flow_aggregator.py
+│   ├── test_ingestion_api.py
 │   ├── test_packet_parser.py
 │   └── test_pcap_reader.py
 │
@@ -314,12 +366,14 @@ source .venv/bin/activate
 
 ### Install NETSENTRY
 
-Installs the package in editable mode (code changes apply immediately) along with its dependencies and the test tools:
+Installs the package in editable mode (code changes apply immediately) along with its dependencies, the ingestion API packages and the test tools:
 
 ```bash
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 ```
+
+On a machine that only runs the sensor, `pip install -e .` is enough; add the `api` extra (`pip install -e ".[api]"`) where the ingestion API runs.
 
 ### Run tests
 
@@ -333,6 +387,13 @@ pytest -v
 netsentry packets data/capture.pcap    # one JSON event per IPv4 packet
 netsentry flows data/capture.pcap      # one JSON record per network flow
 netsentry flows -h                     # flow options (timeouts)
+```
+
+Run the ingestion API:
+
+```bash
+export NETSENTRY_API_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+netsentry serve                        # http://127.0.0.1:8000 (see --host / --port)
 ```
 
 To record a capture of your own traffic (only on networks you are authorized to monitor):
@@ -351,7 +412,7 @@ sudo tcpdump -i en0 -w data/capture.pcap -G 30 -W 1
 | 2 | Basic packet parser | Complete |
 | 3 | PCAP file reader | Complete |
 | 4 | Network flow aggregation | Complete |
-| 5 | Telemetry ingestion API | Next |
+| 5 | Telemetry ingestion API | In progress |
 | 6 | Kafka event pipeline | Planned |
 | 7 | Rule-based detection engine | Planned |
 | 8 | ML-based anomaly detection | Planned |
